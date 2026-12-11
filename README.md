@@ -94,11 +94,5 @@ and, with `USB_OUT`, a test tone (2, default) or the input itself (1) to the int
 - Downsampling 48 → 44.1 kHz uses the cubic interpolator without a dedicated low-pass, so content
   above 20 kHz can alias slightly. Ask the interface for your output rate to avoid conversion.
 
-## Tests (PC)
-
-```sh
-cd extras/test
-g++ -O2 -std=c++17 -I../../src test_resampler.cpp -o test_resampler && ./test_resampler
-g++ -O2 -std=c++17 -I../../src test_playback.cpp -o test_playback && ./test_playback
-g++ -O1 -std=c++17 -I../../src test_desc.cpp ../../src/uac_desc.c -o test_desc && ./test_desc
-```
+## License
+MIT
