@@ -13,7 +13,7 @@ native USB port of a Raspberry Pi Pico 2 (RP2350) or Pico (RP2040), for the ardu
   feedback endpoint. Your audio can be clocked by your own I2S loop (`APP_CLOCK`, drift-tracked) or
   by the USB port (`USB_CLOCK`, write `playWanted()` frames; bit-exact at equal rates). USB DACs
   with no input work too.
-- **USB MIDI on the same device (Pico 2 / RP2350):** if the interface has MIDI jacks, its MIDI IN
+- **USB MIDI on the same device (Pico 2 / RP2350 Not tested):** if the interface has MIDI jacks, its MIDI IN
   and OUT work alongside the audio (also MIDI-only devices). Each 1 ms frame: the audio packet,
   then one MIDI IN poll, then one MIDI OUT packet if anything is queued. A busy device (NAK)
   costs nothing thanks to the RP2350's stop-on-NAK; the RP2040 streams audio only.
