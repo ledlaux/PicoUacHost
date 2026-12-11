@@ -90,7 +90,7 @@ and, with `USB_OUT`, a test tone (2, default) or the input itself (1) to the int
 
 - UAC1 only. UAC2-only interfaces are reported as not supported.
 - Full-speed devices directly on the port. No hubs, no low-speed devices.
-- USB audio output and USB MIDI need the RP2350 (the RP2040 does input only). Only the first MIDI interface of the device is used.
+- USB audio output and USB MIDI (not tested) need the RP2350 (the RP2040 does input only). Only the first MIDI interface of the device is used.
 - Downsampling 48 → 44.1 kHz uses the cubic interpolator without a dedicated low-pass, so content
   above 20 kHz can alias slightly. Ask the interface for your output rate to avoid conversion.
 
