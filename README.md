@@ -17,7 +17,7 @@ native USB port of a Raspberry Pi Pico 2 (RP2350) or Pico (RP2040), for the ardu
   and OUT work alongside the audio (also MIDI-only devices). Each 1 ms frame: the audio packet,
   then one MIDI IN poll, then one MIDI OUT packet if anything is queued. A busy device (NAK)
   costs nothing thanks to the RP2350's stop-on-NAK; the RP2040 streams audio only.
-- Original code (MIT), written from the UAC1 spec and the RP2040/RP2350 datasheets. No GPL code.
+
 
 ## Setup
 
@@ -95,4 +95,4 @@ and, with `USB_OUT`, a test tone (2, default) or the input itself (1) to the int
   above 20 kHz can alias slightly. Ask the interface for your output rate to avoid conversion.
 
 ## License
-MIT
+- Original code (MIT), written from the UAC1 spec and the RP2040/RP2350 datasheets. No GPL code.
