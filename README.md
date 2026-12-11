@@ -28,26 +28,6 @@ native USB port of a Raspberry Pi Pico 2 (RP2350) or Pico (RP2040), for the ardu
 4. Power the interface: feed 5 V into the Pico's **VBUS pin (pin 40)**; connect the interface with
    a micro-USB OTG adapter. No hubs.
 
-## pico-sdk (CMake)
-
-The same sources build with the pico-sdk (tested with SDK 2.3.1, Pico 2 and Pico). The rule is the
-same as "No USB": don't link `tinyusb_device` and keep USB stdio off; the header stops the build if you do.
-
-```cmake
-add_subdirectory(path/to/PicoUacHost pico_uac_host)
-target_link_libraries(your_target pico_uac_host)
-pico_enable_stdio_usb(your_target 0)
-pico_enable_stdio_uart(your_target 1)
-```
-
-Example in `examples/pico-sdk/UsbAudioPassthrough` (own PIO I2S + ping-pong DMA on core 1):
-
-```sh
-cd examples/pico-sdk/UsbAudioPassthrough
-cmake -B build -DPICO_SDK_PATH=/path/to/pico-sdk -DPICO_BOARD=pico2   # or pico
-cmake --build build        # build/usb_audio_passthrough.uf2
-```
-
 ## API
 
 ```cpp
