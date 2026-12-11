@@ -75,4 +75,4 @@ and, with `USB_OUT`, a test tone (2, default) or the input itself (1) to the int
   above 20 kHz can alias slightly. Ask the interface for your output rate to avoid conversion.
 
 ## License
-- Original code (MIT), written from the UAC1 spec and the RP2040/RP2350 datasheets. No GPL code.
+- Original code (MIT), written from the UAC1 spec and the RP2040/RP2350 datasheets. 
