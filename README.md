@@ -73,7 +73,7 @@ uint32_t n = UacHost.playWanted();  if (n) { render(buf, n); UacHost.play16(buf,
 `hasPlayback()`, `playbackStream()`, `playbackUnderruns()`, `playbackPacketsPerSecond()`,
 `playbackFramesPerMs()`, `playbackHasFeedback()`, `playbackClockCorrectionPpm()`.
 
-MIDI (RP2350):
+MIDI for RP2350 (not tested):
 
 ```cpp
 uint8_t p[4];                                // USB-MIDI packet: [cable<<4 | CIN, status, d1, d2]
