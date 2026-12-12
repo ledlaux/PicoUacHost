@@ -30,6 +30,7 @@ I2S i2s(OUTPUT);
 void setup() {
   pinMode(LED_BUILTIN, OUTPUT);
   Serial1.begin(115200);
+  Serial1.printf("\nUsbAudioPassthrough build %s %s, USB_OUT = %d (0 off, 1 monitor input, 2 test tone)\n", __DATE__, __TIME__, USB_OUT);
   UacHost.begin(RATE);
 }
 
@@ -64,6 +65,11 @@ void loop() {
       Serial1.printf("  MIDI%s%s", UacHost.hasMidiIn() ? " in" : "", UacHost.hasMidiOut() ? " out" : "");
     if (UacHost.reason()[0]) Serial1.printf("  (%s)", UacHost.reason());
     Serial1.println();
+  }
+
+  if (st == PicoUacHost::ENUMERATING) {   // still setting up: say where, so a stall is visible
+    static uint32_t tStage;
+    if (now - tStage >= 1000) { tStage = now; Serial1.printf("[usb] enumerating, step %u\n", UacHost.enumStage()); }
   }
 
   uint8_t pkt[4];
