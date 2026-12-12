@@ -1,7 +1,7 @@
 # PicoUacHost
 
 Audio **input and output** with a class-compliant USB audio interface (USB Audio Class 1.0) plugged into the
-native USB port of a Raspberry Pi Pico 2 (RP2350) or Pico (RP2040), for the arduino-pico core.
+native USB port of a Raspberry Pi Pico 2 (RP2350) or Pico (RP2040), for the arduino-pico core and pico-sdk.
 
 - Register-level full-speed USB host driver.
 - Finds a UAC1 capture stream: PCM, 1–8 channels (first two used, mono doubled), 16/24/32-bit, 8–48 kHz.
