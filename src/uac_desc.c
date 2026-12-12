@@ -225,10 +225,92 @@ int uac_find_midi(const uint8_t *cfg, uint16_t len, uac_midi_t *out) {
 #define SUBCLASS_AUDIOCONTROL 0x01
 #define AC_FEATURE_UNIT       0x06
 
+// ---- audio-control topology (units and terminals), for classifying Feature Units
+#define TOPO_MAX 40
+#define TOPO_SRC 8
+typedef struct {
+  uint8_t id, kind;        // kind: descriptor subtype (2 IT, 3 OT, 4 mixer, 5 selector, 6 FU, 7/8 processing/ext)
+  uint8_t usb;             // terminal that is the USB streaming end (type 0x01xx)
+  uint8_t nsrc, src[TOPO_SRC];
+} topo_t;
+
+static const topo_t *topo_find(const topo_t *t, int n, uint8_t id) {
+  for (int i = 0; i < n; i++) if (t[i].id == id) return &t[i];
+  return NULL;
+}
+
+// Walk upstream from `id`: bit 0 = reaches a USB streaming input terminal, bit 1 = a physical one.
+static int topo_up(const topo_t *t, int n, uint8_t id, int depth) {
+  const topo_t *u = topo_find(t, n, id);
+  if (!u || depth > 12) return 0;
+  if (u->kind == 2) return u->usb ? 1 : 2;
+  int r = 0;
+  for (int k = 0; k < u->nsrc; k++) r |= topo_up(t, n, u->src[k], depth + 1);
+  return r;
+}
+
+// Walk downstream from `id`: bit 0 = reaches a USB streaming output terminal, bit 1 = a physical one.
+static int topo_down(const topo_t *t, int n, uint8_t id, int depth) {
+  if (depth > 12) return 0;
+  int r = 0;
+  for (int i = 0; i < n; i++) {
+    for (int k = 0; k < t[i].nsrc; k++) {
+      if (t[i].src[k] != id) continue;
+      if (t[i].kind == 3) r |= t[i].usb ? 1 : 2;
+      else r |= topo_down(t, n, t[i].id, depth + 1);
+    }
+  }
+  return r;
+}
+
 int uac_find_feature_units(const uint8_t *cfg, uint16_t len, uac_fu_t *out, int max) {
-  int n = 0, in_ac = 0;
+  topo_t topo[TOPO_MAX];
+  int nt = 0, n = 0, in_ac = 0;
   uint8_t ac_iface = 0;
   uint16_t i = 0;
+  while (i + 2 <= len) {
+    const uint8_t *d = cfg + i;
+    uint8_t dl = d[0], dt = d[1];
+    if (dl < 2 || i + dl > len) break;
+    if (dt == DESC_INTERFACE && dl >= 9) {
+      in_ac = (d[5] == CLASS_AUDIO && d[6] == SUBCLASS_AUDIOCONTROL && d[7] == 0x00);
+      ac_iface = d[2];
+    } else if (in_ac && dt == DESC_CS_INTERFACE && dl >= 5 && nt < TOPO_MAX) {
+      topo_t *t = &topo[nt];
+      memset(t, 0, sizeof *t);
+      t->kind = d[2];
+      t->id = d[3];
+      int ok = 1;
+      switch (d[2]) {
+        case 0x02:                                              // input terminal
+          t->usb = (dl >= 6 && d[5] == 0x01);                   // wTerminalType 0x01xx
+          break;
+        case 0x03:                                              // output terminal
+          t->usb = (dl >= 6 && d[5] == 0x01);
+          if (dl >= 8) { t->nsrc = 1; t->src[0] = d[7]; }
+          break;
+        case 0x04: case 0x05: {                                 // mixer, selector
+          int np = dl >= 5 ? d[4] : 0;
+          for (int k = 0; k < np && k < TOPO_SRC && 5 + k < dl; k++) t->src[t->nsrc++] = d[5 + k];
+          break;
+        }
+        case 0x06:                                              // feature unit
+          if (dl >= 6) { t->nsrc = 1; t->src[0] = d[4]; }
+          break;
+        case 0x07: case 0x08: {                                 // processing, extension
+          int np = dl >= 7 ? d[6] : 0;
+          for (int k = 0; k < np && k < TOPO_SRC && 7 + k < dl; k++) t->src[t->nsrc++] = d[7 + k];
+          break;
+        }
+        default: ok = 0;
+      }
+      if (ok) nt++;
+    }
+    i += dl;
+  }
+
+  in_ac = 0;
+  i = 0;
   while (i + 2 <= len && n < max) {
     const uint8_t *d = cfg + i;
     uint8_t dl = d[0], dt = d[1];
@@ -250,6 +332,10 @@ int uac_find_feature_units(const uint8_t *cfg, uint16_t len, uac_fu_t *out, int 
           const uint8_t *b = d + 6 + c * csize;
           fu.controls[c] = (uint16_t)(b[0] | (csize > 1 ? (b[1] << 8) : 0));
         }
+        const int up = topo_up(topo, nt, d[4], 0), down = topo_down(topo, nt, d[3], 0);
+        if ((up & 2) && (down & 1)) fu.path |= UAC_FU_RECORD;
+        if ((up & 1) && (down & 2)) fu.path |= UAC_FU_PLAYBACK;
+        if ((up & 1) && (down & 1) && !(up & 2)) fu.path |= UAC_FU_LOOP;
         out[n++] = fu;
       }
     }

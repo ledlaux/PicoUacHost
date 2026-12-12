@@ -48,6 +48,7 @@ public:
 
   State state() const { return state_; }
   const char *stateName() const;
+  uint8_t enumStage() const;                       // diagnostics: step enumeration is at (0 = idle)
   const char *reason() const { return reason_; }   // why NOT_SUPPORTED / FAILED
   uint16_t vid() const { return vid_; }
   uint16_t pid() const { return pid_; }

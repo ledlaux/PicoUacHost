@@ -66,9 +66,19 @@ typedef struct {
   uint8_t  unit_id;
   uint8_t  channels;       // logical channels (besides master, channel 0)
   uint16_t controls[UAC_FU_MAX_CH + 1];  // per channel: bit 0 mute, bit 1 volume, bit 6 AGC
+  uint8_t  path;           // UAC_FU_* flags: where this unit sits (see uac_find_feature_units)
 } uac_fu_t;
 
-// Feature Units in a configuration descriptor; returns how many were written (up to max).
+// Where a Feature Unit sits in the device's signal graph:
+//   RECORD   physical input (mic, line)  ... -> unit -> ... -> USB out to the host
+//   PLAYBACK USB in from the host        ... -> unit -> ... -> physical output (speaker, line out)
+//   LOOP     USB in from the host        ... -> unit -> ... -> USB out to the host (monitor/loopback)
+#define UAC_FU_RECORD   1
+#define UAC_FU_PLAYBACK 2
+#define UAC_FU_LOOP     4
+
+// Feature Units in a configuration descriptor, with their place in the signal graph; returns how
+// many were written (up to max).
 int uac_find_feature_units(const uint8_t *cfg, uint16_t len, uac_fu_t *out, int max);
 
 #ifdef __cplusplus

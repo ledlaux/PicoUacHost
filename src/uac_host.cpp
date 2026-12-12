@@ -82,6 +82,14 @@ void __not_in_flash_func(sie_stop)() {
   usb_hw->buf_status = 0xFFFFFFFFu;
 }
 
+// Plain busy-wait delay (no WFE / alarm machinery, which differs between SDK versions).
+void delay_ms(uint32_t ms) {
+  const uint32_t t0 = time_us_32();
+  while (time_us_32() - t0 < ms * 1000u) {}
+}
+
+volatile uint8_t g_stage = 0;              // where enumeration is (for diagnostics)
+
 // ---------------------------------------------------------------- control transfers (polled)
 
 enum { R_STALL = -1, R_ERR = -2, R_TIMEOUT = -3, R_GONE = -4 };
@@ -125,13 +133,17 @@ int stage_in(uint32_t pid, uint8_t *dst, uint16_t max) {
   uint32_t n = usbh_dpram->epx_buf_ctrl & USB_BUF_CTRL_LEN_MASK;
   usb_hw->buf_status = 0xFFFFFFFFu;
   if (n > max) n = max;
-  if (dst && n) memcpy(dst, (const void *)usbh_dpram->epx_data, n);
+  if (dst) {                               // byte copy: dst may be unaligned, and a compiler's memcpy may
+    volatile const uint8_t *b = usbh_dpram->epx_data;   // use multi-word loads that fault on that
+    for (uint32_t i = 0; i < n; i++) dst[i] = b[i];
+  }
   return (int)n;
 }
 
 int stage_out(uint32_t pid, const uint8_t *src, uint16_t len) {
   prep(0);
-  if (len) memcpy((void *)usbh_dpram->epx_data, src, len);
+  { volatile uint8_t *b = usbh_dpram->epx_data;       // byte copy (see stage_in)
+    for (uint32_t i = 0; i < len; i++) b[i] = src[i]; }
   buf_arm((uint32_t)len | pid | USB_BUF_CTRL_LAST | USB_BUF_CTRL_FULL);
   sie_start(USB_SIE_CTRL_SEND_DATA_BITS);
   return wait_trans(500000);
@@ -145,7 +157,7 @@ int control(uint8_t bmRequestType, uint8_t bRequest, uint16_t wValue, uint16_t w
                             (uint8_t)wIndex, (uint8_t)(wIndex >> 8), (uint8_t)wLength, (uint8_t)(wLength >> 8)};
   int r = R_ERR;
   for (int attempt = 0; attempt < 3; attempt++) {
-    if (attempt) sleep_ms(2);
+    if (attempt) delay_ms(2);
     r = stage_setup(setup);
     if (r == R_GONE || r == R_STALL) return r;
     if (r < 0) continue;
@@ -289,7 +301,7 @@ uint32_t __not_in_flash_func(build_play_packet)() {
   if (n > maxf) n = maxf;
   if (n > 64) n = 64;
 
-  float lr[2 * 64];
+  static float lr[2 * 64];                // static: keeps the USB interrupt's stack use small
   g_prs.read(g_pring, lr, n);
   uint8_t *p = g_pbuf;
   for (uint32_t k = 0; k < n; k++) {
@@ -616,6 +628,7 @@ void PicoUacHost::teardown() {
 }
 
 void PicoUacHost::fail(State s, const char *why) {
+  g_stage = 0;
   stream_stop();
   state_ = s;
   strncpy(reason_, why, sizeof reason_ - 1);
@@ -663,9 +676,9 @@ void PicoUacHost::task() {
   if (++retries_ <= 2) {
     teardown();
     usb_hw->pwr = USB_USB_PWR_VBUS_DETECT_OVERRIDE_EN_BITS;  // VBUS "gone" ...
-    sleep_ms(20);
+    delay_ms(20);
     usb_hw->pwr = USB_USB_PWR_VBUS_DETECT_BITS | USB_USB_PWR_VBUS_DETECT_OVERRIDE_EN_BITS;  // ... and back
-    for (int i = 0; i < 100 && port_speed() != 0; i++) sleep_ms(1);  // let the old connection drop
+    for (int i = 0; i < 100 && port_speed() != 0; i++) delay_ms(1);  // let the old connection drop
     state_ = NO_DEVICE;
   } else {
     state_ = FAILED;                       // stays until unplugged
@@ -678,21 +691,25 @@ bool PicoUacHost::enumerate() {
   g_addr = 0;
   g_mps0 = 8;
 
+  g_stage = 1;
   int r = control(0x80, 0x06, 0x0100, 0, 8, d);           // GET_DESCRIPTOR(device), first 8 bytes
   if (r < 8) { fail(FAILED, "no device descriptor"); return false; }
   g_mps0 = (d[7] == 8 || d[7] == 16 || d[7] == 32 || d[7] == 64) ? d[7] : 8;
 
+  g_stage = 2;
   r = control(0x00, 0x05, 1, 0, 0, nullptr);              // SET_ADDRESS(1)
   if (r < 0) { fail(FAILED, "SET_ADDRESS failed"); return false; }
-  sleep_ms(5);
+  delay_ms(5);
   g_addr = 1;
 
+  g_stage = 3;
   r = control(0x80, 0x06, 0x0100, 0, 18, d);              // GET_DESCRIPTOR(device)
   if (r < 18) { fail(FAILED, "device descriptor failed"); return false; }
   vid_ = (uint16_t)(d[8] | (d[9] << 8));
   pid_ = (uint16_t)(d[10] | (d[11] << 8));
   const uint8_t ncfg = d[17];
 
+  g_stage = 4;
   // Pick a configuration: the first with UAC1 audio (input and/or output, plus its MIDI port if
   // any); else one with only MIDI (RP2350).
   bool found = false, uac2 = false, midi_only = false;
@@ -733,6 +750,7 @@ bool PicoUacHost::enumerate() {
     return false;
   }
 
+  g_stage = 5;
   r = control(0x00, 0x09, cfg_value, 0, 0, nullptr);       // SET_CONFIGURATION
   if (r < 0) { fail(FAILED, "SET_CONFIGURATION failed"); return false; }
 
@@ -759,9 +777,11 @@ bool PicoUacHost::enumerate() {
   // A computer's driver unmutes the device, sets its volumes and turns AGC off; do the same, or a
   // cheap interface may sit at its power-on default (e.g. maximum gain with AGC: loud hiss).
   // Every Feature Unit, every channel: mute off, AGC off, volume 0 dB (within its range).
+  g_stage = 6;
   fu_set_ = 0;
   for (int k = 0; k < n_fu; k++) {
     const uac_fu_t &fu = fus[k];
+    if ((fu.path & UAC_FU_LOOP) && !(fu.path & (UAC_FU_RECORD | UAC_FU_PLAYBACK))) continue;   // monitor/loopback path: leave as the device has it
     const uint16_t idx = (uint16_t)((fu.unit_id << 8) | fu.ac_iface);
     for (int ch = 0; ch <= fu.channels; ch++) {
       const uint16_t ctl = fu.controls[ch];
@@ -790,6 +810,7 @@ bool PicoUacHost::enumerate() {
     }
   }
 
+  g_stage = 7;
   stream_start(stream_, play_, midi_);
   state_ = STREAMING;
   return true;
@@ -887,3 +908,5 @@ float PicoUacHost::inputPeakDb() const {
   if (p == 0) return -200.0f;
   return 20.0f * log10f((float)p / 2147483648.0f);
 }
+
+uint8_t PicoUacHost::enumStage() const { return g_stage; }
